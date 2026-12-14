@@ -7,7 +7,7 @@
  *   PA9  — USART1_TX → USB-UART RX
  *   PA10 — USART1_RX ← USB-UART TX (optional; GND common)
  *
- * Serial: 115200 8N1 — prints raw ADC (0..4095) and millivolts ~10 Hz.
+ * Serial: 115200 8N1 — prints raw ADC (0..4095) and millivolts when value changes.
  */
 
 #include "stm32f4xx_hal.h"
@@ -43,9 +43,14 @@ int main(void)
 
     uart_print("ADC ready: PA0 (IN0), 12-bit, Vref=3300 mV\r\n");
 
+    uint16_t last_raw = 0xFFFFU; /* force first print */
+
     while (1) {
         uint16_t raw = adc_read();
-        uart_print_sample(raw);
+        if (raw != last_raw) {
+            last_raw = raw;
+            uart_print_sample(raw);
+        }
         HAL_Delay(SAMPLE_PERIOD_MS);
     }
 }
