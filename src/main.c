@@ -1,13 +1,13 @@
 /**
- * STM32F401CCU6 — ADC study: potentiometer → UART monitor
+ * STM32F401CCU6 — light sensor → LED
  *
  * Hardware:
- *   PA0  — ADC1_IN0 ← potentiometer wiper
- *          pot ends: 3.3 V and GND (do not exceed VDD)
+ *   PA0  — ADC1_IN0 ← light sensor
+ *   PA3  — LED (1 when light ADC on PA0 > 600)
  *   PA9  — USART1_TX → USB-UART RX
  *   PA10 — USART1_RX ← USB-UART TX (optional; GND common)
  *
- * Serial: 115200 8N1 — prints raw ADC (0..4095) and millivolts when value changes.
+ * Serial: 115200 8N1 — prints raw ADC when it changes by more than 10.
  */
 
 #include "stm32f4xx_hal.h"
@@ -18,6 +18,11 @@
 #define ADC_PORT        GPIOA
 #define ADC_CHANNEL     ADC_CHANNEL_0
 
+#define LED_PIN         GPIO_PIN_3
+#define LED_PORT        GPIOA
+
+#define LIGHT_THRESHOLD 600U
+#define PRINT_DELTA     10U
 #define VREF_MV         3300U   /* assume VDDA = 3.3 V */
 #define SAMPLE_PERIOD_MS 100U
 
@@ -29,6 +34,7 @@ static void gpio_init(void);
 static void adc_init(void);
 static void uart_init(void);
 static uint16_t adc_read(void);
+static void led_set(int on);
 static void uart_print(const char *s);
 static void uart_print_sample(uint16_t raw);
 void Error_Handler(void);
@@ -41,13 +47,15 @@ int main(void)
     adc_init();
     uart_init();
 
-    uart_print("ADC ready: PA0 (IN0), 12-bit, Vref=3300 mV\r\n");
+    uart_print("Light sensor PA0, LED PA3 = 1 if ADC > 600\r\n");
 
     uint16_t last_raw = 0xFFFFU; /* force first print */
 
     while (1) {
         uint16_t raw = adc_read();
-        if (raw != last_raw) {
+        led_set(raw > LIGHT_THRESHOLD);
+        uint16_t diff = (raw > last_raw) ? (raw - last_raw) : (last_raw - raw);
+        if (diff > PRINT_DELTA) {
             last_raw = raw;
             uart_print_sample(raw);
         }
@@ -55,7 +63,7 @@ int main(void)
     }
 }
 
-/* ---------- GPIO: PA0 analog ---------- */
+/* ---------- GPIO: PA0 analog, PA3 LED ---------- */
 
 static void gpio_init(void)
 {
@@ -66,6 +74,18 @@ static void gpio_init(void)
     gpio.Mode = GPIO_MODE_ANALOG;
     gpio.Pull = GPIO_NOPULL;
     HAL_GPIO_Init(ADC_PORT, &gpio);
+
+    gpio.Pin = LED_PIN;
+    gpio.Mode = GPIO_MODE_OUTPUT_PP;
+    gpio.Pull = GPIO_NOPULL;
+    gpio.Speed = GPIO_SPEED_FREQ_LOW;
+    HAL_GPIO_Init(LED_PORT, &gpio);
+    HAL_GPIO_WritePin(LED_PORT, LED_PIN, GPIO_PIN_RESET);
+}
+
+static void led_set(int on)
+{
+    HAL_GPIO_WritePin(LED_PORT, LED_PIN, on ? GPIO_PIN_SET : GPIO_PIN_RESET);
 }
 
 /* ---------- ADC1 single conversion, polling ---------- */
